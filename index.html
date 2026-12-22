@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>222 OTP Generator - Cybersecurity</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect x="10" y="18" width="44" height="34" rx="5" fill="none" stroke="#f59e0b" stroke-width="4"/><path d="M22 18v-4a10 10 0 0 1 20 0v4" fill="none" stroke="#f8fafc" stroke-width="4"/><circle cx="32" cy="33" r="5" fill="#f59e0b"/><rect x="30" y="36" width="4" height="9" fill="#f59e0b"/></svg>
+    <div>
+      <p class="kicker">Project 222 <span class="tag">Cybersecurity</span></p>
+      <h1>OTP Generator</h1>
+      <p class="sub">Real HOTP (RFC 4226) and TOTP (RFC 6238) codes, computed in your browser with WebCrypto HMAC-SHA1.</p>
+    </div>
+  </div>
+</header>
+<main>
+  <section class="notice">
+    <strong>Learning tool, fully offline.</strong> Nothing you type leaves this page; there are no network calls. Use it with your own test secrets only. Never enter a real account secret into a page you do not control, and never test other people's systems without permission.
+  </section>
+  <p id="cryptoWarn" class="warn" hidden></p>
+
+  <section class="card">
+    <h2>1. Secret key (Base32)</h2>
+    <label class="wide">Base32 secret
+      <input id="secretInput" type="text" spellcheck="false" autocomplete="off" value="GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ">
+    </label>
+    <div class="row">
+      <button id="genSecretBtn" type="button">Generate random secret</button>
+      <button id="demoSecretBtn" type="button" class="ghost">Use RFC test secret</button>
+    </div>
+    <p class="hint">The pre-filled value is the public RFC test secret (ASCII "12345678901234567890"). Authenticator apps store secrets like this in Base32 (letters A-Z and digits 2-7). Spaces and hyphens are ignored. The secret is never saved to storage.</p>
+    <p id="secretInfo" class="hint"></p>
+    <p id="errorOut" class="error" role="alert"></p>
+  </section>
+
+  <section class="card">
+    <h2>2. Generate a code</h2>
+    <div class="row" role="group" aria-label="Mode">
+      <button id="modeTotpBtn" type="button" class="mode active">TOTP (time based)</button>
+      <button id="modeHotpBtn" type="button" class="mode">HOTP (counter based)</button>
+    </div>
+    <div class="form">
+      <label>Digits
+        <select id="digitsSel"><option value="6" selected>6 digits</option><option value="8">8 digits</option></select>
+      </label>
+      <label id="periodWrap">Period (seconds)
+        <select id="periodSel"><option value="15">15</option><option value="30" selected>30</option><option value="60">60</option></select>
+      </label>
+      <label id="counterWrap" hidden>Counter value
+        <input id="counterInput" type="number" min="0" step="1" value="0">
+      </label>
+    </div>
+    <div class="codebox">
+      <div>
+        <p class="codelabel" id="codeLabel">Current TOTP code</p>
+        <p class="code" id="codeOut">------</p>
+        <p class="hint" id="codeMeta"></p>
+      </div>
+      <div class="ringwrap" id="ringWrap">
+        <svg viewBox="0 0 80 80" class="ring" aria-hidden="true">
+          <circle cx="40" cy="40" r="34" class="ringbg"></circle>
+          <circle cx="40" cy="40" r="34" class="ringfg" id="ringFg"></circle>
+        </svg>
+        <span id="countdownOut">30</span>
+      </div>
+    </div>
+    <div class="bar" id="barWrap"><div id="barFill"></div></div>
+    <div class="row">
+      <button id="refreshBtn" type="button">Generate now</button>
+      <button id="nextCounterBtn" type="button" class="ghost" hidden>Use code and advance counter (+1)</button>
+    </div>
+    <p class="hint" id="nextCodeOut"></p>
+  </section>
+
+  <section class="card">
+    <h2>3. Verify a code</h2>
+    <p class="hint" id="verifyHint">TOTP verification accepts the previous, current and next time step (window of 1) to allow for clock drift, like real servers do.</p>
+    <div class="form">
+      <label>Code to check <input id="verifyInput" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 123456"></label>
+      <button id="verifyBtn" type="button">Verify</button>
+    </div>
+    <p id="verifyOut" class="verdict" role="status"></p>
+  </section>
+
+  <section class="card">
+    <h2>4. RFC test vectors</h2>
+    <p class="hint">Known answers from RFC 4226 Appendix D and RFC 6238 Appendix B, using the test secret above. If these pass, the math on this page matches the standards.</p>
+    <button id="vectorsBtn" type="button">Run test vectors</button>
+    <div id="vectorsOut"></div>
+  </section>
+
+  <section class="card">
+    <h2>OTP, HOTP and TOTP - what is the difference?</h2>
+    <ul class="plain">
+      <li><strong>OTP</strong> (one-time password) is the general idea: a code that works once, then never again. It can arrive by SMS, email, or be generated by an app.</li>
+      <li><strong>HOTP</strong> (RFC 4226) generates the code from a shared secret plus a counter. Every use moves the counter up by 1, so the next code is different. The server and the app must keep their counters in sync.</li>
+      <li><strong>TOTP</strong> (RFC 6238) is HOTP where the counter is the current time divided by a period (usually 30 seconds). No sync state is needed, only roughly correct clocks. This is what authenticator apps use.</li>
+    </ul>
+    <h3>How one code is made</h3>
+    <ol class="plain">
+      <li>Take the counter (or time step) as an 8-byte big-endian number.</li>
+      <li>Compute HMAC-SHA1 of those 8 bytes using the secret as the key.</li>
+      <li>Dynamic truncation: the low 4 bits of the last byte pick a starting offset; take 4 bytes from there and clear the top bit, giving a 31-bit number.</li>
+      <li>Take that number modulo 10^digits and pad with leading zeros. That is the code.</li>
+    </ol>
+    <p class="hint">Security notes: the secret is the whole game - anyone who copies it can generate your codes forever, which is why real setups show it once as a QR code. Codes are short, so servers must rate-limit guesses and expire codes quickly. TOTP stops password-only attacks, but a phishing page can still relay a code in real time; passkeys/WebAuthn fix that.</p>
+  </section>
+</main>
+<footer>
+  <p>Project 222 - OTP Generator - Cybersecurity</p>
+  <p>Built by MITHAIGHAR TOUFIQ</p>
+</footer>
+<script src="script.js"></script>
+</body>
+</html>
